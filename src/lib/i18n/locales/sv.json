@@ -253,6 +253,16 @@
 			"confirmButton": "Ersätt allt",
 			"restored": "Säkerhetskopian har återställts",
 			"restoreFailed": "Kunde inte återställa säkerhetskopian. Inget har ändrats.",
+			"restoredWithWarning": "Säkerhetskopian har återställts, men några efterföljande steg (som att ställa in påminnelser) fick problem. Titta i kalendern.",
+			"restoreUncertain": "Återställningen kanske blev klar, kanske inte. Titta i kalendern innan du försöker igen.",
+			"downloadFailed": "Kunde inte ladda ner säkerhetskopian. Försök igen.",
+			"clearedNote": "{count, plural, one {# sak} other {# saker}} tappade en koppling till något som inte kunde återställas (till exempel sin kategori).",
+			"errors": {
+				"notBackup": "Filen är inte en säkerhetskopia från calenDHD. Inget har ändrats.",
+				"tooNew": "Säkerhetskopian gjordes med en nyare version av calenDHD. Uppdatera calenDHD och försök igen. Inget har ändrats.",
+				"damaged": "Säkerhetskopian är skadad eller ofullständig. Inget har ändrats.",
+				"forbidden": "Bara kalenderns eget konto kan återställa en säkerhetskopia. Inget har ändrats."
+			},
 			"skippedTitle": "Vissa saker kunde inte återställas",
 			"skippedIntro": "Allt annat har återställts.",
 			"cancel": "Avbryt"

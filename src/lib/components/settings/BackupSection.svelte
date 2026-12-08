@@ -23,7 +23,21 @@
 	let confirmOpen = $state(false);
 
 	let skipped = $state<RestoreSkipped[]>([]);
+	let clearedCount = $state(0);
 	let skippedOpen = $state(false);
+
+	// Restore error codes the server sends in {ok:false, code} (400/403/500):
+	// each means the restore was rejected or rolled back, so nothing changed.
+	const RESTORE_ERROR_KEYS: Record<string, string> = {
+		not_backup: 'settings.backup.errors.notBackup',
+		version_too_new: 'settings.backup.errors.tooNew',
+		schema_too_new: 'settings.backup.errors.tooNew',
+		bad_collection: 'settings.backup.errors.damaged',
+		missing_id: 'settings.backup.errors.damaged',
+		dangling_relation: 'settings.backup.errors.damaged',
+		forbidden: 'settings.backup.errors.forbidden',
+		restore_failed: 'settings.backup.restoreFailed'
+	};
 
 	async function handleDownload() {
 		downloading = true;
@@ -45,7 +59,8 @@
 			lastBackupAt = now;
 			toast.success($_('settings.backup.downloaded'));
 		} catch (error) {
-			toast.error(serverMessage(error) ?? (error instanceof Error ? error.message : String(error)));
+			console.error('Backup download failed:', error);
+			toast.error($_('settings.backup.downloadFailed'));
 		} finally {
 			downloading = false;
 		}
@@ -84,11 +99,45 @@
 		pendingSummary = null;
 	}
 
-	// The restore route returns {ok:false, code, message} for 400/403/500, but a
-	// 401 body is {error} — callers fall back to a generic text when this is null.
-	function serverMessage(error: unknown): string | null {
-		const response = (error as { response?: { message?: unknown } } | null)?.response;
-		return typeof response?.message === 'string' && response.message ? response.message : null;
+	// Which message a failed restore gets. A ClientResponseError carries the
+	// HTTP status (0 = network error/abort) and the parsed body in .response.
+	// - 'definite': the server answered with a known outcome (a {code} body, or
+	//   401 before anything was read) — nothing was changed.
+	// - 'uncertain': no answer we can trust (network drop, proxy timeout, 413,
+	//   5xx without a code, restore_uncertain) — the server may have committed.
+	function classifyRestoreError(error: unknown): { kind: 'definite'; key: string } | { kind: 'uncertain' } {
+		const err = error as { status?: unknown; response?: { code?: unknown } } | null;
+		const code = err?.response?.code;
+		if (typeof code === 'string' && code !== 'restore_uncertain') {
+			return { kind: 'definite', key: RESTORE_ERROR_KEYS[code] ?? 'settings.backup.restoreFailed' };
+		}
+		if (err?.status === 401) return { kind: 'definite', key: 'settings.backup.restoreFailed' };
+		return { kind: 'uncertain' };
+	}
+
+	// Reload everything the UI shows from the server after a restore (or a
+	// restore whose outcome is unknown).
+	async function reloadAfterRestore(file: BackupFile) {
+		await Promise.allSettled([
+			settingsStore.load(),
+			categoriesStore.load(),
+			templatesStore.load(),
+			routinesStore.load(),
+			calendar.loadEvents()
+		]);
+
+		// Restore wiped external_events; refetch active feeds in the background
+		// and reload events once they're in. Failures surface on the
+		// subscriptions page, so ignore them here.
+		const syncs: Promise<void>[] = [];
+		for (const sub of file.collections.calendar_subscriptions ?? []) {
+			if (sub.is_active && typeof sub.id === 'string') {
+				syncs.push(syncSubscriptionNow(sub.id));
+			}
+		}
+		if (syncs.length > 0) {
+			void Promise.allSettled(syncs).then(() => calendar.loadEvents());
+		}
 	}
 
 	async function handleConfirmRestore() {
@@ -96,36 +145,36 @@
 		const file = pendingFile;
 		restoring = true;
 		let toReview: RestoreSkipped[] = [];
+		let toReviewCleared = 0;
 		try {
 			const result = await restoreBackup(file);
+			await reloadAfterRestore(file);
 
-			await Promise.allSettled([
-				settingsStore.load(),
-				categoriesStore.load(),
-				templatesStore.load(),
-				routinesStore.load(),
-				calendar.loadEvents()
-			]);
-
-			// Restore wiped external_events; refetch active feeds in the background.
-			// Failures surface on the subscriptions page, so ignore them here.
-			for (const sub of file.collections.calendar_subscriptions ?? []) {
-				if (sub.is_active && typeof sub.id === 'string') {
-					syncSubscriptionNow(sub.id).catch(() => {});
-				}
+			if (result.warning) {
+				console.warn('Restore warning:', result.warning);
+				toast.warning($_('settings.backup.restoredWithWarning'));
+			} else {
+				toast.success($_('settings.backup.restored'));
 			}
-
-			toast.success($_('settings.backup.restored'));
 			toReview = result.skipped;
+			toReviewCleared = result.cleared;
 		} catch (error) {
-			toast.error(serverMessage(error) ?? $_('settings.backup.restoreFailed'));
+			console.error('Restore failed:', error);
+			const outcome = classifyRestoreError(error);
+			if (outcome.kind === 'definite') {
+				toast.error($_(outcome.key));
+			} else {
+				toast.error($_('settings.backup.restoreUncertain'));
+				await reloadAfterRestore(file);
+			}
 		} finally {
 			restoring = false;
 			closeConfirm();
 		}
 		// Open after the confirm dialog has closed, so the two never stack.
-		if (toReview.length > 0) {
+		if (toReview.length > 0 || toReviewCleared > 0) {
 			skipped = toReview;
+			clearedCount = toReviewCleared;
 			skippedOpen = true;
 		}
 	}
@@ -197,6 +246,11 @@
 				</li>
 			{/each}
 		</ul>
+		{#if clearedCount > 0}
+			<p class="text-neutral-600 dark:text-neutral-400">
+				{$_('settings.backup.clearedNote', { values: { count: clearedCount } })}
+			</p>
+		{/if}
 		<p class="text-neutral-600 dark:text-neutral-400">{$_('settings.backup.skippedIntro')}</p>
 	</div>
 </Modal>

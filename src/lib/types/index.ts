@@ -251,6 +251,8 @@ export interface RestoreResult {
 	counts: Record<string, number>;
 	skipped: RestoreSkipped[];
 	cleared: number;
+	/** Set when the data was restored but a post-commit step (e.g. a record hook) failed. */
+	warning?: string;
 }
 
 export interface BackupSummary {
