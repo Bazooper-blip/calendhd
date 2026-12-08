@@ -1,5 +1,6 @@
 import PocketBase from 'pocketbase';
 import type {
+	BackupFile,
 	CalendarEvent,
 	CalendarSubscription,
 	Category,
@@ -8,6 +9,7 @@ import type {
 	ExternalEventPause,
 	ExternalEventReminder,
 	RecurrenceRule,
+	RestoreResult,
 	RoutineTemplate,
 	Template,
 	User,
@@ -532,6 +534,26 @@ export async function testServerNotification(): Promise<{
 		method: 'POST'
 	});
 	return response;
+}
+
+// Backup & restore (custom routes in pb_hooks). Non-2xx responses throw a
+// ClientResponseError whose .response.message carries the server message.
+export async function fetchBackup(): Promise<BackupFile> {
+	return getPocketBase().send<BackupFile>('/api/calendhd/backup', { method: 'GET' });
+}
+
+export async function restoreBackup(file: BackupFile): Promise<RestoreResult> {
+	return getPocketBase().send<RestoreResult>('/api/calendhd/restore', {
+		method: 'POST',
+		body: file
+	});
+}
+
+// Re-fetch an iCal subscription now (e.g. after a restore wiped external_events).
+export async function syncSubscriptionNow(id: string): Promise<void> {
+	await getPocketBase().send(`/api/subscriptions/${encodeURIComponent(id)}/sync`, {
+		method: 'POST'
+	});
 }
 
 // Realtime subscriptions
