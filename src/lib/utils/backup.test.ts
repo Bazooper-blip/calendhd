@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { backupFilename, getLastBackupAt, setLastBackupAt, summarizeBackup } from './backup';
 
 describe('summarizeBackup', () => {
@@ -46,5 +46,25 @@ describe('last backup timestamp', () => {
 	it('returns null without throwing when localStorage is unavailable', () => {
 		expect(getLastBackupAt()).toBeNull();
 		expect(() => setLastBackupAt(new Date())).not.toThrow();
+	});
+});
+
+describe('last backup timestamp with storage', () => {
+	afterEach(() => {
+		vi.unstubAllGlobals();
+	});
+
+	it('round-trips under calendhd.lastBackupAt', () => {
+		const store = new Map<string, string>();
+		vi.stubGlobal('localStorage', {
+			getItem: (k: string) => store.get(k) ?? null,
+			setItem: (k: string, v: string) => {
+				store.set(k, v);
+			}
+		});
+		const d = new Date('2026-12-08T19:30:00.000Z');
+		setLastBackupAt(d);
+		expect(store.get('calendhd.lastBackupAt')).toBe(d.toISOString());
+		expect(getLastBackupAt()?.getTime()).toBe(d.getTime());
 	});
 });

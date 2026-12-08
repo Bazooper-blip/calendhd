@@ -1,7 +1,7 @@
 import { format } from 'date-fns';
 import type { BackupSummary } from '#types';
 
-const LAST_BACKUP_KEY = 'calendhd_last_backup_at';
+const LAST_BACKUP_KEY = 'calendhd.lastBackupAt';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
