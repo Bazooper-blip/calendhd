@@ -6,9 +6,16 @@ cronAdd("routine_generator", "0 4 * * *", () => {
     helpers.generateAllRoutineEvents();
 });
 
+// The three record hooks below stay quiet during a backup restore (080):
+// routines are inserted before their events, so per-routine generation would
+// duplicate the restored steps, and the delete cascade would wipe restored
+// events that reuse the old routine id. The restore route runs
+// generateAllRoutineEvents() once after its commit instead.
+
 // Generate on routine create (today + tomorrow)
 onRecordAfterCreateSuccess((e) => {
     e.next();
+    if ($app.store().has("calendhd.restoring")) return;
     const helpers = require(`${__hooks}/pb_helpers.js`);
     const routine = e.record;
     if (routine.get("is_active")) {
@@ -22,6 +29,7 @@ onRecordAfterCreateSuccess((e) => {
 // Delete + regenerate on routine update (today + tomorrow)
 onRecordAfterUpdateSuccess((e) => {
     e.next();
+    if ($app.store().has("calendhd.restoring")) return;
     const helpers = require(`${__hooks}/pb_helpers.js`);
     const routine = e.record;
     const today = new Date();
@@ -41,6 +49,7 @@ onRecordAfterUpdateSuccess((e) => {
 // Cascade delete: remove all generated events when routine is deleted
 onRecordAfterDeleteSuccess((e) => {
     e.next();
+    if ($app.store().has("calendhd.restoring")) return;
     const routineId = e.record.id;
     try {
         const events = $app.findRecordsByFilter("events", "routine_template = {:rid}", "", 100, 0, { rid: routineId });

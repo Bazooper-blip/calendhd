@@ -42,6 +42,7 @@ let settingsRows = [];
 let pushCalls = [];
 
 const $app = {
+	store: () => ({ has: () => false }),
 	findRecordsByFilter(collection, filter, sort, limit, offset, params) {
 		if (collection === 'user_settings') return settingsRows;
 		return [];

@@ -23,6 +23,9 @@
 
 onRecordAfterCreateSuccess(function (e) {
     e.next();
+    // Backup restore (080) re-inserts every event: don't announce them.
+    // $app.store() is Go-side, so the flag is visible across goja runtimes.
+    if ($app.store().has("calendhd.restoring")) return;
     var event = e.record;
 
     if (event.getBool("is_paused")) return;

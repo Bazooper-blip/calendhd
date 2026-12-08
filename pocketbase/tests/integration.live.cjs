@@ -216,6 +216,17 @@ async function main() {
 		);
 		check('pause: pending reminders cancelled', rem3.json?.totalItems === 0, `totalItems=${rem3.json?.totalItems}`);
 
+		// Resume it so the backup below holds an active event: restore must
+		// prove 010 reschedules its reminder and 025 stays quiet for it (both
+		// hooks skip paused events, which would make those checks vacuous).
+		await api('PATCH', `/api/collections/events/records/${evId}`, { token, body: { is_paused: false } });
+		const rem4 = await api(
+			'GET',
+			`/api/collections/scheduled_reminders/records?filter=${encodeURIComponent(`event = "${evId}"`)}`,
+			{ token }
+		);
+		check('resume: reminder rescheduled', rem4.json?.totalItems === 1, `totalItems=${rem4.json?.totalItems}`);
+
 		// ---- backup export ---------------------------------------------------
 		// Seed one record per relation shape: a category, a template pointing
 		// at it, and an active daily routine (its create hook generates today's
@@ -287,6 +298,121 @@ async function main() {
 		);
 		const anon = await api('GET', '/api/calendhd/backup');
 		check('backup: requires auth', anon.status === 401, `status=${anon.status}`);
+
+		// ---- restore ---------------------------------------------------------
+		const clone = () => JSON.parse(JSON.stringify(backup));
+		const restore = (body, tok = token) => api('POST', '/api/calendhd/restore', { token: tok, body });
+		const routineId = routine.json?.id;
+		// Routine events for the local "today" (PB runs on this machine, so the
+		// generator's local day matches ours), grouped by (routine, step).
+		const todayRoutineCounts = async () => {
+			const d = new Date();
+			const start = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0);
+			const end = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59);
+			const f = `routine_template != "" && start_time >= "${pbDate(start)}" && start_time <= "${pbDate(end)}"`;
+			const r = await api('GET', `/api/collections/events/records?perPage=200&filter=${encodeURIComponent(f)}`, { token });
+			const counts = {};
+			for (const it of r.json?.items || []) {
+				const k = `${it.routine_template}:${it.routine_step_index}`;
+				counts[k] = (counts[k] || 0) + 1;
+			}
+			return counts;
+		};
+		const exactlyOncePerStep = (counts) =>
+			Object.keys(counts).length === 2 &&
+			counts[`${routineId}:0`] === 1 &&
+			counts[`${routineId}:1`] === 1;
+		const countEvents = async () => (await api('GET', '/api/collections/events/records?perPage=1', { token })).json?.totalItems;
+
+		const beforeRoutine = await todayRoutineCounts();
+		check('restore setup: today has one event per routine step', exactlyOncePerStep(beforeRoutine), JSON.stringify(beforeRoutine));
+
+		// 1. Quiet + exact round trip
+		await api('PATCH', `/api/collections/categories/records/${cat.json?.id}`, { token, body: { name: 'IT renamed' } });
+		await api('DELETE', `/api/collections/templates/records/${tpl.json?.id}`, { token });
+		const extra = await api('POST', '/api/collections/events/records', {
+			token,
+			body: { user: userId, title: 'IT extra', start_time: pbDate(new Date(now.getTime() + 5 * 3600000)) }
+		});
+		check('restore setup: extra event created', extra.status === 200);
+		await sleep(300);
+		const logLenBefore = fs.readFileSync(logPath, 'utf8').length;
+		const r1 = await restore(backup);
+		check('restore: returns 200 ok', r1.status === 200 && r1.json?.ok === true, `${r1.status} ${JSON.stringify(r1.json).slice(0, 300)}`);
+		check('restore: nothing skipped', r1.json?.skipped?.length === 0, JSON.stringify(r1.json?.skipped));
+		check('restore: counts events', r1.json?.counts?.events === backup.collections.events.length, JSON.stringify(r1.json?.counts));
+		const cat1 = await api('GET', `/api/collections/categories/records/${cat.json?.id}`, { token });
+		check('restore: category name is back', cat1.json?.name === 'IT category', JSON.stringify(cat1.json?.name));
+		const tpl1 = await api('GET', `/api/collections/templates/records/${tpl.json?.id}`, { token });
+		check('restore: template exists again with the same id', tpl1.status === 200 && tpl1.json?.category === cat.json?.id, `status=${tpl1.status}`);
+		const extraGone = await api('GET', `/api/collections/events/records/${extra.json?.id}`, { token });
+		check("restore: 'IT extra' is gone", extraGone.status === 404, `status=${extraGone.status}`);
+		// Same ids, not look-alikes: a routine delete cascade or regeneration
+		// running during the restore would swap routine events for new rows.
+		const allEv = await api('GET', '/api/collections/events/records?perPage=200', { token });
+		const gotIds = (allEv.json?.items || []).map((ev) => ev.id).sort();
+		const wantIds = backup.collections.events.map((ev) => ev.id).sort();
+		check('restore: event ids match the backup exactly', JSON.stringify(gotIds) === JSON.stringify(wantIds), `got ${gotIds.length}, want ${wantIds.length}`);
+		const afterRoutine = await todayRoutineCounts();
+		check('restore: routine steps today exactly once each', exactlyOncePerStep(afterRoutine), JSON.stringify(afterRoutine));
+		const rem5 = await api(
+			'GET',
+			`/api/collections/scheduled_reminders/records?filter=${encodeURIComponent(`event = "${evId}"`)}`,
+			{ token }
+		);
+		check('restore: reminder rescheduled for the restored event', rem5.json?.totalItems === 1, `totalItems=${rem5.json?.totalItems}`);
+		await sleep(300);
+		const tail1 = fs.readFileSync(logPath, 'utf8').slice(logLenBefore);
+		check(
+			'restore: no new-event push during restore (quiet 025)',
+			!tail1.includes('[new-event-notify]'),
+			tail1.split('\n').filter((l) => l.includes('[new-event-notify]')).join(' | ')
+		);
+
+		// 2. Earlier-day backup: no routine events in the file
+		const early = clone();
+		early.collections.events = early.collections.events.filter((ev) => !ev.routine_template);
+		const r2 = await restore(early);
+		check('restore (earlier day): 200', r2.status === 200, `${r2.status} ${JSON.stringify(r2.json).slice(0, 300)}`);
+		const earlyRoutine = await todayRoutineCounts();
+		check('restore (earlier day): routine steps regenerated exactly once', exactlyOncePerStep(earlyRoutine), JSON.stringify(earlyRoutine));
+
+		// 3. Skip + clear: an invalid category is skipped, the template keeps
+		// living without its category
+		const bad = clone();
+		bad.collections.categories.find((c) => c.id === cat.json?.id).name = 'x'.repeat(101);
+		const r3 = await restore(bad);
+		check('restore (skip): 200', r3.status === 200, `${r3.status} ${JSON.stringify(r3.json).slice(0, 300)}`);
+		const sk = r3.json?.skipped || [];
+		check(
+			'restore (skip): one categories entry skipped',
+			sk.length === 1 && sk[0].collection === 'categories' && sk[0].id === cat.json?.id && !!sk[0].reason,
+			JSON.stringify(sk)
+		);
+		const tpl3 = await api('GET', `/api/collections/templates/records/${tpl.json?.id}`, { token });
+		check('restore (skip): template kept with category cleared', tpl3.status === 200 && tpl3.json?.category === '', JSON.stringify(tpl3.json?.category));
+		check('restore (skip): cleared counted', r3.json?.cleared >= 1, `cleared=${r3.json?.cleared}`);
+
+		// 4. Rejections change nothing
+		const evCount = await countEvents();
+		const r4a = await restore({ format: 'nope' });
+		check('restore: rejects a non-backup with 400 not_backup', r4a.status === 400 && r4a.json?.code === 'not_backup', `${r4a.status} ${JSON.stringify(r4a.json)}`);
+		const future = clone();
+		future.schema = '9999_future.js';
+		const r4b = await restore(future);
+		check('restore: rejects a newer schema with 400 schema_too_new', r4b.status === 400 && r4b.json?.code === 'schema_too_new', `${r4b.status} ${JSON.stringify(r4b.json)}`);
+		check('restore: rejections leave data unchanged', (await countEvents()) === evCount, `before=${evCount}`);
+		const r4c = await restore(backup, '');
+		check('restore: requires auth', r4c.status === 401, `status=${r4c.status}`);
+
+		// 5. A file from another install: its user ids are overwritten
+		const foreign = clone();
+		for (const k of Object.keys(foreign.collections)) {
+			for (const rec of foreign.collections[k]) rec.user = 'aaaaaaaaaaaaaaa';
+		}
+		const r5 = await restore(foreign);
+		check('restore (foreign user): 200', r5.status === 200, `${r5.status} ${JSON.stringify(r5.json).slice(0, 300)}`);
+		check('restore (foreign user): events belong to the current user', (await countEvents()) > 0);
 
 		// ---- hooks loaded without errors ------------------------------------
 		const log = fs.readFileSync(logPath, 'utf8');
