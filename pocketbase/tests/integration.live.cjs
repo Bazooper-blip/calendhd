@@ -57,7 +57,7 @@ async function api(method, p, { token, body } = {}) {
 	} catch {
 		/* non-JSON response */
 	}
-	return { status: res.status, json };
+	return { status: res.status, json, headers: res.headers };
 }
 
 function pbDate(d) {
@@ -215,6 +215,78 @@ async function main() {
 			{ token }
 		);
 		check('pause: pending reminders cancelled', rem3.json?.totalItems === 0, `totalItems=${rem3.json?.totalItems}`);
+
+		// ---- backup export ---------------------------------------------------
+		// Seed one record per relation shape: a category, a template pointing
+		// at it, and an active daily routine (its create hook generates today's
+		// routine events, which point back at the routine).
+		const cat = await api('POST', '/api/collections/categories/records', {
+			token,
+			body: { user: userId, name: 'IT category', color: '#7C9885' }
+		});
+		check('backup seed: category created', cat.status === 200, JSON.stringify(cat.json).slice(0, 200));
+		const tpl = await api('POST', '/api/collections/templates/records', {
+			token,
+			body: { user: userId, name: 'IT template', category: cat.json?.id }
+		});
+		check('backup seed: template created', tpl.status === 200, JSON.stringify(tpl.json).slice(0, 200));
+		const routine = await api('POST', '/api/collections/routine_templates/records', {
+			token,
+			body: {
+				user: userId,
+				name: 'IT routine',
+				is_active: true,
+				schedule: { days: ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'], time: '06:00' },
+				steps: [
+					{ title: 'IT step one', duration_minutes: 10 },
+					{ title: 'IT step two', duration_minutes: 15 }
+				]
+			}
+		});
+		check('backup seed: routine created', routine.status === 200, JSON.stringify(routine.json).slice(0, 200));
+
+		const exp = await api('GET', '/api/calendhd/backup', { token });
+		// Task 3 (restore) reuses this exported envelope.
+		const backup = exp.json || {};
+		check('backup: export returns 200', exp.status === 200, `status=${exp.status}`);
+		check('backup: format + version', backup.format === 'calendhd-backup' && backup.version === 1, `${backup.format} v${backup.version}`);
+		check('backup: schema is the newest repo migration', /^\d{4}_.+\.js$/.test(backup.schema || ''), `schema=${backup.schema}`);
+		const exportedKeys = [
+			'categories',
+			'templates',
+			'routine_templates',
+			'events',
+			'calendar_subscriptions',
+			'external_event_reminders',
+			'external_event_pauses',
+			'user_settings'
+		];
+		check(
+			'backup: every included collection is an array',
+			exportedKeys.every((k) => Array.isArray(backup.collections?.[k])),
+			JSON.stringify(Object.keys(backup.collections || {}))
+		);
+		const exportedEv = (backup.collections?.events || []).find((ev) => ev.title === 'IT recurring');
+		check('backup: recurring event exported', !!exportedEv);
+		check(
+			'backup: json fields are parsed objects, not bytes',
+			exportedEv?.recurrence_rule?.frequency === 'weekly',
+			JSON.stringify(exportedEv?.recurrence_rule)
+		);
+		check('backup: user field stripped', !!exportedEv && !('user' in exportedEv));
+		check(
+			'backup: routine steps exported as an array',
+			Array.isArray(backup.collections?.routine_templates?.[0]?.steps) && backup.collections.routine_templates[0].steps.length === 2,
+			JSON.stringify(backup.collections?.routine_templates?.[0]?.steps)
+		);
+		const disposition = exp.headers?.get('content-disposition') || '';
+		check(
+			'backup: served as a dated attachment',
+			/^attachment; filename="calendhd-backup-\d{4}-\d{2}-\d{2}\.json"$/.test(disposition),
+			disposition
+		);
+		const anon = await api('GET', '/api/calendhd/backup');
+		check('backup: requires auth', anon.status === 401, `status=${anon.status}`);
 
 		// ---- hooks loaded without errors ------------------------------------
 		const log = fs.readFileSync(logPath, 'utf8');

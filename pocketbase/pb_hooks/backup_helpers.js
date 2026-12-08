@@ -142,6 +142,24 @@ function recordLabel(rec) {
 	return rec.title || rec.name || rec.ical_uid || rec.id;
 }
 
+// Newest applied repo migration (e.g. "0015_template_recurrence.js"). The GLOB
+// skips PocketBase's own timestamp-named system migrations, which would
+// otherwise sort first. The one function here that touches PB APIs (`app`,
+// DynamicModel): only callable inside the goja runtime, so it's covered by
+// the live integration test rather than the Node unit tests.
+function currentSchema(app) {
+	var row = new DynamicModel({ file: '' });
+	try {
+		app
+			.db()
+			.newQuery("SELECT file FROM _migrations WHERE file GLOB '[0-9][0-9][0-9][0-9]_*.js' ORDER BY file DESC LIMIT 1")
+			.one(row);
+	} catch (_) {
+		return '';
+	}
+	return row.file;
+}
+
 module.exports = {
 	FORMAT: FORMAT,
 	VERSION: VERSION,
@@ -153,5 +171,6 @@ module.exports = {
 	isNewerSchema: isNewerSchema,
 	validateBackup: validateBackup,
 	resolveRelations: resolveRelations,
-	recordLabel: recordLabel
+	recordLabel: recordLabel,
+	currentSchema: currentSchema
 };
