@@ -160,6 +160,15 @@ function currentSchema(app) {
 	return row.file;
 }
 
+// Readable error text for the skipped list: PB JSVM's String(err) gives
+// "GoError: name: Must be no more than 100 character(s).." — drop the
+// prefix and the doubled full stop.
+function cleanError(err) {
+	return String(err)
+		.replace(/^GoError:\s*/, '')
+		.replace(/\.\.$/, '.');
+}
+
 module.exports = {
 	FORMAT: FORMAT,
 	VERSION: VERSION,
@@ -172,5 +181,6 @@ module.exports = {
 	validateBackup: validateBackup,
 	resolveRelations: resolveRelations,
 	recordLabel: recordLabel,
-	currentSchema: currentSchema
+	currentSchema: currentSchema,
+	cleanError: cleanError
 };

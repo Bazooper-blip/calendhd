@@ -15,6 +15,11 @@
 //   PB_HOOKS  hooks dir (default: pocketbase/pb_hooks) — CI red-tests use a
 //             mutated copy to prove regressions are detected
 //   PB_PORT   port to serve on (default: 18099)
+//
+// The server runs on a temp COPY of PB_HOOKS plus one test-only hook
+// (THROW_HOOK below) that throws after commit for one magic event title, so
+// the restore route's "committed, but a post-commit hook failed" path is
+// exercised without touching production hooks.
 
 const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
@@ -39,6 +44,17 @@ function check(name, cond, detail) {
 		console.error('FAIL: ' + name + (detail ? '  -> ' + detail : ''));
 	}
 }
+
+// Test-only hook: e.next() first (so the chain stays intact), then throw for
+// one magic title. Only the restore scenario 6 file contains that title.
+const THROW_TITLE = 'IT throw after commit';
+const THROW_HOOK = `onRecordAfterCreateSuccess((e) => {
+    e.next();
+    if (e.record.get("title") === ${JSON.stringify(THROW_TITLE)}) {
+        throw new Error("IT forced post-commit hook failure");
+    }
+}, "events");
+`;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -72,10 +88,13 @@ async function main() {
 
 	const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'calendhd-pb-it-'));
 	const logPath = path.join(dataDir, 'pb.log');
+	const hooksDir = path.join(dataDir, 'hooks');
+	fs.cpSync(PB_HOOKS, hooksDir, { recursive: true });
+	fs.writeFileSync(path.join(hooksDir, '999_it_throw_after_commit.pb.js'), THROW_HOOK);
 	const logFd = fs.openSync(logPath, 'w');
 	const child = spawn(
 		PB_BIN,
-		['serve', `--http=127.0.0.1:${PORT}`, `--dir=${dataDir}`, `--hooksDir=${PB_HOOKS}`, `--migrationsDir=${PB_MIGRATIONS}`],
+		['serve', `--http=127.0.0.1:${PORT}`, `--dir=${dataDir}`, `--hooksDir=${hooksDir}`, `--migrationsDir=${PB_MIGRATIONS}`],
 		{ stdio: ['ignore', logFd, logFd] }
 	);
 	const cleanup = () => {
@@ -381,6 +400,14 @@ async function main() {
 		// living without its category
 		const bad = clone();
 		bad.collections.categories.find((c) => c.id === cat.json?.id).name = 'x'.repeat(101);
+		const catEventId = 'itcateventxxxx1';
+		bad.collections.events.push({
+			id: catEventId,
+			title: 'IT event in skipped category',
+			start_time: pbDate(new Date(now.getTime() + 4 * 3600000)),
+			is_all_day: false,
+			category: cat.json?.id
+		});
 		const r3 = await restore(bad);
 		check('restore (skip): 200', r3.status === 200, `${r3.status} ${JSON.stringify(r3.json).slice(0, 300)}`);
 		const sk = r3.json?.skipped || [];
@@ -391,7 +418,14 @@ async function main() {
 		);
 		const tpl3 = await api('GET', `/api/collections/templates/records/${tpl.json?.id}`, { token });
 		check('restore (skip): template kept with category cleared', tpl3.status === 200 && tpl3.json?.category === '', JSON.stringify(tpl3.json?.category));
-		check('restore (skip): cleared counted', r3.json?.cleared >= 1, `cleared=${r3.json?.cleared}`);
+		const ev3 = await api('GET', `/api/collections/events/records/${catEventId}`, { token });
+		check('restore (skip): event kept with category cleared', ev3.status === 200 && ev3.json?.category === '', `${ev3.status} ${JSON.stringify(ev3.json?.category)}`);
+		check('restore (skip): cleared counts template + event', r3.json?.cleared >= 2, `cleared=${r3.json?.cleared}`);
+		check(
+			'restore (skip): reason is cleaned (no GoError prefix, no trailing ..)',
+			!!sk[0]?.reason && !/^GoError/.test(sk[0].reason) && !/\.\.$/.test(sk[0].reason),
+			JSON.stringify(sk[0]?.reason)
+		);
 
 		// 4. Rejections change nothing
 		const evCount = await countEvents();
@@ -425,7 +459,37 @@ async function main() {
 		}
 		const r5 = await restore(foreign);
 		check('restore (foreign user): 200', r5.status === 200, `${r5.status} ${JSON.stringify(r5.json).slice(0, 300)}`);
-		check('restore (foreign user): events belong to the current user', (await countEvents()) > 0);
+		const allEv5 = await api('GET', '/api/collections/events/records?perPage=200', { token });
+		const gotIds5 = (allEv5.json?.items || []).map((ev) => ev.id).sort();
+		const wantIds5 = foreign.collections.events.map((ev) => ev.id).sort();
+		check('restore (foreign user): event ids match the backup', JSON.stringify(gotIds5) === JSON.stringify(wantIds5), `got ${gotIds5.length}, want ${wantIds5.length}`);
+		const one5 = await api('GET', `/api/collections/events/records/${wantIds5[0]}`, { token });
+		check('restore (foreign user): records owned by the current user', one5.status === 200 && one5.json?.user === userId, `${one5.status} user=${one5.json?.user}`);
+
+		// 6. A post-commit hook throws (test-only hook above): the data was
+		// replaced, so the route must say so (200 + warning) and still run the
+		// routine generator — not report restore_failed.
+		const late = clone();
+		late.collections.events = late.collections.events.filter((ev) => !ev.routine_template);
+		const throwId = 'itthrowaftercm1';
+		late.collections.events.push({
+			id: throwId,
+			title: THROW_TITLE,
+			start_time: pbDate(new Date(now.getTime() + 6 * 3600000)),
+			is_all_day: false
+		});
+		const r6 = await restore(late);
+		check(
+			'restore (post-commit hook throws): 200 ok with a warning',
+			r6.status === 200 && r6.json?.ok === true && typeof r6.json?.warning === 'string' && r6.json.warning.length > 0,
+			`${r6.status} ${JSON.stringify(r6.json).slice(0, 300)}`
+		);
+		const ev6 = await api('GET', `/api/collections/events/records/${throwId}`, { token });
+		check('restore (post-commit hook throws): data was committed', ev6.status === 200, `status=${ev6.status}`);
+		const lateRoutine = await todayRoutineCounts();
+		check('restore (post-commit hook throws): routine steps still regenerated', exactlyOncePerStep(lateRoutine), JSON.stringify(lateRoutine));
+		const r6b = await restore(backup);
+		check('restore: clean restore after the warning case has no warning', r6b.status === 200 && !('warning' in (r6b.json || {})), `${r6b.status} ${JSON.stringify(r6b.json).slice(0, 200)}`);
 
 		// ---- hooks loaded without errors ------------------------------------
 		const log = fs.readFileSync(logPath, 'utf8');

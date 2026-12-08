@@ -207,5 +207,12 @@ check('label: name', b.recordLabel({ id: 'x', name: 'Work' }) === 'Work');
 check('label: ical_uid', b.recordLabel({ id: 'x', ical_uid: 'uid@a' }) === 'uid@a');
 check('label: id', b.recordLabel({ id: 'x' }) === 'x');
 
+// --- cleanError ---
+check(
+	'cleanError: strips GoError prefix and doubled full stop',
+	b.cleanError('GoError: name: Must be no more than 100 character(s)..') === 'name: Must be no more than 100 character(s).'
+);
+check('cleanError: plain text unchanged', b.cleanError(new Error('boom')) === 'Error: boom');
+
 console.log(passed + ' passed, ' + failures + ' failed');
 process.exit(failures ? 1 : 0);
