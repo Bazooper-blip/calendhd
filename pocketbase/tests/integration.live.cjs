@@ -16,7 +16,7 @@
 //             mutated copy to prove regressions are detected
 //   PB_PORT   port to serve on (default: 18099)
 
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -404,6 +404,19 @@ async function main() {
 		check('restore: rejections leave data unchanged', (await countEvents()) === evCount, `before=${evCount}`);
 		const r4c = await restore(backup, '');
 		check('restore: requires auth', r4c.status === 401, `status=${r4c.status}`);
+
+		// Ruling: a superuser token must not restore (user = auth id would
+		// orphan every record).
+		const su = spawnSync(PB_BIN, ['superuser', 'upsert', 'it-su@example.com', 'it-superuser-pass', `--dir=${dataDir}`], { encoding: 'utf8' });
+		check('restore setup: superuser created', su.status === 0, (su.stderr || su.stdout || '').slice(0, 200));
+		const suAuth = await api('POST', '/api/collections/_superusers/auth-with-password', {
+			body: { identity: 'it-su@example.com', password: 'it-superuser-pass' }
+		});
+		const evBeforeSu = await countEvents();
+		const r4d = await restore(backup, suAuth.json?.token || 'none');
+		check('restore: superuser auth rejected with 403 forbidden', r4d.status === 403 && r4d.json?.code === 'forbidden', `${r4d.status} ${JSON.stringify(r4d.json)}`);
+		check('restore: superuser rejection leaves data unchanged', (await countEvents()) === evBeforeSu, `before=${evBeforeSu}`);
+		console.log('info: skip reason = ' + JSON.stringify(sk[0]?.reason));
 
 		// 5. A file from another install: its user ids are overwritten
 		const foreign = clone();
