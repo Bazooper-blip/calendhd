@@ -236,7 +236,27 @@
 		"pushNotConfigured": "Push-notifikationer är inte konfigurerade på servern",
 		"notificationsEnableFailed": "Kunde inte aktivera notifikationer",
 		"notificationsDisableFailed": "Kunde inte inaktivera notifikationer",
-		"testNotificationFailed": "Kunde inte skicka testnotifikation"
+		"testNotificationFailed": "Kunde inte skicka testnotifikation",
+		"backup": {
+			"title": "Säkerhetskopia",
+			"description": "Spara en kopia av hela din kalender till en fil.",
+			"lastBackup": "Senaste säkerhetskopia från den här enheten: {date}",
+			"never": "Aldrig",
+			"download": "Ladda ner säkerhetskopia",
+			"downloaded": "Säkerhetskopian har laddats ner",
+			"restore": "Återställ från fil…",
+			"notABackup": "Filen är inte en säkerhetskopia från calenDHD",
+			"confirmTitle": "Återställa den här säkerhetskopian?",
+			"confirmSummary": "Från {date} · {events, plural, one {# händelse} other {# händelser}} · {routines, plural, one {# rutin} other {# rutiner}} · {categories, plural, one {# kategori} other {# kategorier}} · {templates, plural, one {# mall} other {# mallar}}",
+			"confirmWarning": "Det här ersätter allt som just nu finns i din kalender. Det går inte att ångra.",
+			"confirmTip": "Tips: ladda ner en säkerhetskopia av nuvarande läge först.",
+			"confirmButton": "Ersätt allt",
+			"restored": "Säkerhetskopian har återställts",
+			"restoreFailed": "Kunde inte återställa säkerhetskopian. Inget har ändrats.",
+			"skippedTitle": "Vissa saker kunde inte återställas",
+			"skippedIntro": "Allt annat har återställts.",
+			"cancel": "Avbryt"
+		}
 	},
 	"subscription": {
 		"title": "Prenumerationer",

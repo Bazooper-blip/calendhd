@@ -236,7 +236,27 @@
 		"pushNotConfigured": "Push notifications not configured on server",
 		"notificationsEnableFailed": "Failed to enable notifications",
 		"notificationsDisableFailed": "Failed to disable notifications",
-		"testNotificationFailed": "Failed to send test notification"
+		"testNotificationFailed": "Failed to send test notification",
+		"backup": {
+			"title": "Backup",
+			"description": "Save a copy of your whole calendar to a file.",
+			"lastBackup": "Last backup from this device: {date}",
+			"never": "Never",
+			"download": "Download backup",
+			"downloaded": "Backup downloaded",
+			"restore": "Restore from file…",
+			"notABackup": "That file isn't a calenDHD backup",
+			"confirmTitle": "Restore this backup?",
+			"confirmSummary": "From {date} · {events, plural, one {# event} other {# events}} · {routines, plural, one {# routine} other {# routines}} · {categories, plural, one {# category} other {# categories}} · {templates, plural, one {# template} other {# templates}}",
+			"confirmWarning": "This replaces everything currently in your calendar. It can't be undone.",
+			"confirmTip": "Tip: download a backup of the current state first.",
+			"confirmButton": "Replace everything",
+			"restored": "Backup restored",
+			"restoreFailed": "Couldn't restore the backup. Nothing was changed.",
+			"skippedTitle": "Some items couldn't be restored",
+			"skippedIntro": "Everything else was restored.",
+			"cancel": "Cancel"
+		}
 	},
 	"subscription": {
 		"title": "Subscriptions",

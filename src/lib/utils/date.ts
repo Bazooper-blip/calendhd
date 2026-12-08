@@ -77,6 +77,11 @@ export function formatMonthYear(date: Date): string {
 	return formatInTimeZone(date, dateConfig.timezone, 'MMMM yyyy', { locale: dateConfig.locale });
 }
 
+// Format a full calendar date, e.g. "12 Nov 2026" / "12 nov. 2026" (timezone-aware)
+export function formatDateMedium(date: Date): string {
+	return formatInTimeZone(date, dateConfig.timezone, 'd MMM yyyy', { locale: dateConfig.locale });
+}
+
 // Format day of week
 export function formatDayOfWeek(date: Date, short: boolean = false): string {
 	const formatStr = short ? 'EEE' : 'EEEE';

@@ -6,6 +6,7 @@ import {
 	formatDuration,
 	formatTimeRange,
 	formatMonthYear,
+	formatDateMedium,
 	formatDayOfWeek,
 	formatRelativeTime,
 	parseTimeToDate,
@@ -91,6 +92,22 @@ describe('formatTimeRange', () => {
 
 	it('uses 12h format', () => {
 		expect(formatTimeRange(start, end, false)).toBe('9:00 AM - 10:30 AM');
+	});
+});
+
+describe('formatDateMedium', () => {
+	it('formats day, short month and year', () => {
+		expect(formatDateMedium(new Date('2026-11-12T12:00:00Z'))).toBe('12 Nov 2026');
+	});
+
+	it('formats with Swedish locale', () => {
+		setDateLocale('sv');
+		expect(formatDateMedium(new Date('2026-11-12T12:00:00Z'))).toBe('12 nov. 2026');
+	});
+
+	it('uses the configured timezone for the calendar day', () => {
+		setTimezone('Europe/Stockholm');
+		expect(formatDateMedium(new Date('2026-11-12T23:30:00Z'))).toBe('13 Nov 2026');
 	});
 });
 
