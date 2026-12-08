@@ -6,6 +6,7 @@
 - Restoring a backup replaces everything currently in the calendar with what's in the file; before anything changes you see when the backup was made and how many events, routines, categories and templates it holds, and you confirm. It can't be undone, so download a backup of the current state first if you might want it back. A backup made by a newer version of calenDHD is refused (update the add-on first), and a file that isn't a calenDHD backup is rejected without touching anything. If any item can't be restored, the rest still is, and you're shown a list of what was left out.
 - After a restore, subscribed calendars are fetched again, and reminders are set up again for the restored events. No "New event added" notifications are sent for the restored events.
 - Notifications on your devices keep working after restoring onto the same server. If you restore onto a new server, turn notifications on again on each device — device notification registrations aren't part of the backup.
+- If you reach calenDHD through your own reverse proxy, let it accept uploads of at least 32 MB and requests of a few minutes on `/api/calendhd/restore`, or larger restores fail (NGINX: `client_max_body_size 32m; proxy_read_timeout 300s;`). The bundled Docker `nginx.conf` is already set up this way.
 
 ## 1.16.3
 
