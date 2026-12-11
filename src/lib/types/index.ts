@@ -229,3 +229,36 @@ export interface EventFormData {
 	recurrence_rule?: RecurrenceRule;
 	is_paused?: boolean;
 }
+
+// Backup & restore (GET /api/calendhd/backup, POST /api/calendhd/restore)
+export interface BackupFile {
+	format: 'calendhd-backup';
+	version: number;
+	exported_at: string;
+	schema?: string;
+	collections: Record<string, Array<Record<string, unknown>>>;
+}
+
+export interface RestoreSkipped {
+	collection: string;
+	id: string;
+	label: string;
+	reason: string;
+}
+
+export interface RestoreResult {
+	ok: true;
+	counts: Record<string, number>;
+	skipped: RestoreSkipped[];
+	cleared: number;
+	/** Set when the data was restored but a post-commit step (e.g. a record hook) failed. */
+	warning?: string;
+}
+
+export interface BackupSummary {
+	exportedAt: Date;
+	events: number;
+	routines: number;
+	categories: number;
+	templates: number;
+}

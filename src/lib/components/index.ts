@@ -6,4 +6,6 @@ export * from './calendar';
 export * from './event';
 // Layout Components
 export * from './layout';
+// Settings Components
+export * from './settings';
 export * from './ui';

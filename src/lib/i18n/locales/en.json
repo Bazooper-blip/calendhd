@@ -236,7 +236,37 @@
 		"pushNotConfigured": "Push notifications not configured on server",
 		"notificationsEnableFailed": "Failed to enable notifications",
 		"notificationsDisableFailed": "Failed to disable notifications",
-		"testNotificationFailed": "Failed to send test notification"
+		"testNotificationFailed": "Failed to send test notification",
+		"backup": {
+			"title": "Backup",
+			"description": "Save a copy of your whole calendar to a file.",
+			"lastBackup": "Last backup from this device: {date}",
+			"never": "Never",
+			"download": "Download backup",
+			"downloaded": "Backup downloaded",
+			"restore": "Restore from file…",
+			"notABackup": "That file isn't a calenDHD backup",
+			"confirmTitle": "Restore this backup?",
+			"confirmSummary": "From {date} · {events, plural, one {# event} other {# events}} · {routines, plural, one {# routine} other {# routines}} · {categories, plural, one {# category} other {# categories}} · {templates, plural, one {# template} other {# templates}}",
+			"confirmWarning": "This replaces everything currently in your calendar. It can't be undone.",
+			"confirmTip": "Tip: download a backup of the current state first.",
+			"confirmButton": "Replace everything",
+			"restored": "Backup restored",
+			"restoreFailed": "Couldn't restore the backup. Nothing was changed.",
+			"restoredWithWarning": "Backup restored, but some follow-up steps (like setting up reminders) had a problem. Check your calendar.",
+			"restoreUncertain": "The restore may or may not have finished. Check your calendar before trying again.",
+			"downloadFailed": "Couldn't download the backup. Please try again.",
+			"clearedNote": "{count, plural, one {# item} other {# items}} lost a link to something that couldn't be restored (for example its category).",
+			"errors": {
+				"notBackup": "That file isn't a calenDHD backup. Nothing was changed.",
+				"tooNew": "This backup was made by a newer version of calenDHD. Update calenDHD, then try again. Nothing was changed.",
+				"damaged": "The backup file is damaged or incomplete. Nothing was changed.",
+				"forbidden": "Only the calendar's own account can restore a backup. Nothing was changed."
+			},
+			"skippedTitle": "Some items couldn't be restored",
+			"skippedIntro": "Everything else was restored.",
+			"cancel": "Cancel"
+		}
 	},
 	"subscription": {
 		"title": "Subscriptions",

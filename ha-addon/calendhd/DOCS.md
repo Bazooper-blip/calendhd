@@ -118,6 +118,12 @@ All data is stored in `/config/calendhd/`:
 
 ## Backup
 
+### In-app backup & restore
+
+calenDHD → **Settings** → **Backup**: "Download backup" saves your events, routines, categories, templates, subscribed calendars and settings as one JSON file; "Restore from file…" replaces everything in the calendar with a backup file.
+
+If you reach calenDHD through your own reverse proxy (NGINX, Caddy, Traefik, …), it must accept large uploads and slow responses on `/api/calendhd/restore`: the whole backup file is sent in one request (allow at least 32 MB — NGINX's default of 1 MB fails with "413 Request Entity Too Large") and a big restore can take a while (allow a few minutes, e.g. NGINX `client_max_body_size 32m; proxy_read_timeout 300s;`). The bundled `docker/nginx.conf` already does this.
+
 ### Automatic Backups
 
 Your calenDHD data is included in Home Assistant's automatic backups since it's stored in `/config/`.
@@ -149,6 +155,8 @@ The addon serves plain HTTP. PWA install requires HTTPS, and you'll usually want
 - **Cloudflare Tunnel** (recommended) — install the cloudflared HA addon, route `calendhd.example.com` → `http://<ha-ip>:8090`. Pair with **Cloudflare Access** to whitelist family/household email addresses; non-allowed visitors are rejected at Cloudflare's edge before reaching your network.
 - **NGINX SSL Proxy** addon + a Let's Encrypt certificate.
 - **LAN only** — keep the URL inside your home network, no SSL needed.
+
+If you use your own reverse proxy, raise its upload size and timeout for backup restore — see [In-app backup & restore](#in-app-backup--restore).
 
 ### Install as PWA
 

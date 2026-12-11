@@ -67,6 +67,7 @@ Node subpath imports in `package.json` → `"imports"` (SvelteKit 3 removed `$li
 | Week list | `src/lib/utils/weekList.ts` | `buildWeekListDays()` — display events → per-day rows with past/now/next status for `WeekListView` |
 | Display events | `src/lib/utils/displayEvents.ts` | `buildDisplayEvents()` / `resolveOpenEndedEvents()` — raw rows → the `DisplayEvent` list views render |
 | Notifications | `src/lib/utils/notifications.ts` | Web Push API, VAPID key handling |
+| Backup | `src/lib/utils/backup.ts` | `summarizeBackup()` (counts for the restore confirm dialog, `null` if not a calenDHD backup), `backupFilename()`, per-device last-backup time in localStorage `calendhd.lastBackupAt` |
 | Sample routines | `src/lib/utils/sampleRoutines.ts` | Hardcoded starter-pack routines used by the empty-state button on `/routines` |
 | Types | `src/lib/types/index.ts` | Core types: CalendarEvent, Category, Template, RoutineTemplate, DisplayEvent, RecurrenceRule, UserSettings |
 
@@ -92,6 +93,7 @@ src/lib/components/
 ├── calendar/   DayView, AgendaView, WeekView, MonthView, EventBlock,
 │               WeekListView, RoutineBlock, EventDetailModal, SearchModal
 ├── event/      EventForm, QuickAdd, RecurrencePicker (preset + "Ends: never / on date / after N" — shared by EventForm and the templates page)
+├── settings/   BackupSection (Settings → Backup: download file, restore with confirm + skipped-records list)
 ├── ui/         Button, Input, Modal, Select, Toggle, ColorPicker, IconPicker,
 │               EventIcon
 └── index.ts    Barrel re-export of all subcomponents
@@ -146,12 +148,16 @@ src/lib/components/
 - `050_subscription_sync.pb.js` — Sync external iCal feeds
 - `060_routine_generator.pb.js` — Daily cron generates events from active routines; regenerates on routine create/update; cascades delete
 - `070_trmnl_feed.pb.js` — Read-only JSON feed for the TRMNL e-ink dashboard plugin (`trmnl-plugin/` at repo root); optional bearer-token auth via `TRMNL_FEED_TOKEN` env var; tested by `node pocketbase/tests/trmnlFeed.test.cjs` (Node harness driving the handler with mocked PB globals)
+- `080_backup.pb.js` — Backup export + restore routes (see Custom routes). Restore validates the whole file first (wrong format / newer schema → 400, nothing touched), then deletes and re-inserts the user's data in ONE `runInTransaction`; records failing field validation are skipped and reported (children of a skipped parent too), a DB error aborts everything. Sets `$app.store()` flag `calendhd.restoring` so 025 (new-event push) and 060 (per-routine regeneration) return early after `e.next()`, then runs `generateAllRoutineEvents()` once. The flag is process-global, not per-request: during the few-second restore window, writes from other devices also skip the new-event push and per-routine regeneration. Derived collections (`external_events`, `scheduled_reminders`, `external_scheduled_reminders`) are wiped but never exported; 010 reschedules reminders as events are saved and the frontend re-syncs subscriptions afterwards. `push_subscriptions` are neither exported nor touched. Tested by `node pocketbase/tests/backup.test.cjs` + live sections in `integration.live.cjs`
+- `backup_helpers.js` — Pure `require()`'d module for 080 (not a hook — no `.pb.js` suffix; no PB globals, so it also runs under Node in tests): `FORMAT`/`VERSION`, exported `COLLECTIONS` in insert order, `DELETE_ORDER`, relation map, `validateBackup()`, `shapeForExport()`, `resolveRelations()`, `currentSchema()` (newest applied migration), `cleanError()` (readable PB error text). Must ship alongside hooks
 - `pb_helpers.js` — Shared `require()`'d module; exports `parseJsonField()` (handles all three forms PB JSVM may return for json fields), routine helpers, external-reminder helpers, and `sendPushToAllDevices(userId, title, body, tag)` (fans out to every row in `push_subscriptions` for the user, prunes dead subscriptions when push-service returns 404/410). Must be copied to addon alongside hooks.
 
 **Custom routes** (registered via `routerAdd` in hooks):
 - `GET /api/calendhd/bootstrap` — singleton credentials (auth bootstrap)
 - `GET /api/calendhd/vapid-public-key` — VAPID public key for push subscriptions
 - `POST /api/calendhd/test-notification` — server-side push test (requires auth)
+- `GET /api/calendhd/backup` — download a JSON backup (`format: "calendhd-backup"`, `version`, `schema` = newest migration, `exported_at`, `collections`) of the user's own records (requires auth)
+- `POST /api/calendhd/restore` — replace everything with a backup file; requires auth as a `users` record (superuser → 403, since restored records are owned by the caller); returns `{ ok, counts, skipped, cleared }` (+ `warning` when the data committed but a post-commit record hook threw) or `{ ok: false, code, message }` (`restore_failed` = rolled back; `restore_uncertain` = a post-commit error the route couldn't prove committed or rolled back)
 - `GET /api/calendhd/trmnl` — TRMNL dashboard feed: today + upcoming days as merge-variable-friendly JSON, plus a locale-resolved `strings` object for template chrome (`?days=1..14`, default 5; `?limit=1..50` events/day, default 10; `?icons=none` strips event icons — by default `lucide:*` icon refs are mapped to emoji via `textIcon()` in `pb_helpers.js`; requires `Authorization: Bearer`/`?token=` only when `TRMNL_FEED_TOKEN` is set)
 
 ### PocketBase JSVM gotchas (read before touching any `pb_hooks/*.pb.js`)
@@ -163,6 +169,7 @@ These have caused multiple production-breaking bugs. They're not optional knowle
 3. **System fields aren't queryable on JS-defined collections.** PB 0.37 auto-adds `id`/`created`/`updated` SQL columns but does not expose them at the API schema layer for collections defined by JS migrations. You can't `CREATE INDEX ... ON foo (created)` and you can't `?sort=-created` from the JS SDK. Sort by user-defined fields server-side, or sort client-side after `getFullList()`.
 4. **`getFullList()` perPage cap.** The JS SDK may default to `perPage=1000` in some flows but PB 0.37 enforces `MaxPerPage=500`. Pass `{ batch: 200 }` (or similar < 500) explicitly when calling `getFullList`.
 5. **Every `onRecord*` handler MUST call `e.next()`.** PB chains handlers; a handler that skips `e.next()` silently stops the chain — no error, no log — so only the handlers loaded before it run. Worse, hook **file load order is filesystem-dependent** (empirically NOT reliably alphabetical: rewriting a file changed which handler won), so with `e.next()` missing everywhere exactly one arbitrary handler per (hook, collection) survives. This bit production: from 1.9.3, `025_new_event_notification` suppressed `010_reminder_scheduler` on events-create, so newly created events never got reminders scheduled (fixed in 1.10.0; verified on PB 0.39.11 and 0.40.1). Enforced twice: `node pocketbase/tests/hookChain.test.cjs` (static) and `node pocketbase/tests/integration.live.cjs` (boots the real binary and asserts BOTH events-create side effects, so suppression fails CI whichever handler survives).
+6. **Migrations and backups.** A migration that makes existing data invalid (new required field, tighter select values / max length) must add a transform in the restore path for older backups; so must renaming or moving a populated field — restore silently drops fields the server doesn't know, so old backups would lose that data. Purely additive optional fields need nothing. Transforms belong in 080's insert path before `resolveRelations()` (or a helper in `backup_helpers.js`). Bump `VERSION` in `backup_helpers.js` only when the file envelope or record shaping changes.
 
 ### Service Worker
 
@@ -219,7 +226,8 @@ ha-addon/calendhd/
 ## Testing
 
 - **Unit tests**: Vitest in `node` environment (not jsdom)
-- **Test files**: `src/lib/utils/date.test.ts`, `src/lib/utils/recurrence.test.ts`, `src/lib/utils/displayEvents.test.ts`, `src/lib/utils/externalEvents.test.ts`, `src/lib/utils/search.test.ts`, `src/lib/utils/weekList.test.ts`, `src/lib/utils/index.test.ts`
+- **Test files**: `src/lib/utils/date.test.ts`, `src/lib/utils/recurrence.test.ts`, `src/lib/utils/displayEvents.test.ts`, `src/lib/utils/externalEvents.test.ts`, `src/lib/utils/search.test.ts`, `src/lib/utils/weekList.test.ts`, `src/lib/utils/backup.test.ts`, `src/lib/utils/index.test.ts`
+- **PocketBase hook tests** (plain Node, `node <file>`): `pocketbase/tests/*.test.cjs`, incl. `backup.test.cjs` (backup helpers) and `hookChain.test.cjs`; `integration.live.cjs` boots the real `pocketbase/pocketbase` binary (incl. backup export/restore)
 - **No E2E suite**: there is no Playwright config or e2e tests (the former `test:e2e` script was vestigial and has been removed)
 - **Code style**: Biome (`biome.json` at repo root) for `src/**/*.{ts,js}` — `npm run format` writes, `npm run format:check` verifies. `npm run lint` runs Biome + svelte-check. `.svelte` files aren't formatted by Biome yet (Svelte 5 support is partial); rely on svelte-check for those.
 
@@ -230,17 +238,26 @@ ha-addon/calendhd/
 - **Dark mode**: CSS class strategy with theme toggle in settings. Convention: `bg-white → dark:bg-neutral-800`, `bg-neutral-50 → dark:bg-neutral-900`, `text-neutral-{700,800,900} → dark:text-neutral-{200,100,50}`, `border-neutral-{100,200} → dark:border-neutral-{800,700}`, color-tinted bgs use `dark:bg-{color}-900/{20-30}`. Bright accent buttons (`bg-primary-500`) need NO dark variant.
 - **Types**: Server record types (e.g. `CalendarEvent`) extend `BaseRecord`; `DisplayEvent` is the expanded client-side shape calendar views render
 - **Barrel exports**: Each `src/lib/` subdirectory has an `index.ts` re-exporting its contents
-- **i18n**: All user-facing text uses `$t('key')` / `$_('key')` from svelte-i18n; keys organized hierarchically in `src/lib/i18n/locales/{en,sv}.json`. Both files MUST stay key-balanced — verify with the Python structural diff snippet:
-  ```bash
-  python3 -c "import json; e=json.load(open('src/lib/i18n/locales/en.json')); s=json.load(open('src/lib/i18n/locales/sv.json'));
-  def k(d,p=''): out=set();
-   [out.update(k(v,(f'{p}.{x}' if p else x))) if isinstance(v,dict) else out.add(f'{p}.{x}' if p else x) for x,v in d.items()];
-   return out
-  print(sorted(k(e)-k(s)), sorted(k(s)-k(e)))"
-  ```
-  Avoid the `$_('key') || 'English fallback'` pattern — it masks missing translations.
+- **i18n**: All user-facing text uses `$t('key')` / `$_('key')` from svelte-i18n; keys organized hierarchically in `src/lib/i18n/locales/{en,sv}.json`. Both files MUST stay key-balanced — verify with the i18n key-balance check below the list. Avoid the `$_('key') || 'English fallback'` pattern — it masks missing translations.
 - **Accessibility**: Configurable time format (12h/24h) and week start day. The `@media (prefers-reduced-motion)` query in `app.css` honors OS-level reduced-motion automatically.
 - **Icons**: `@lucide/svelte` for UI icons; `EventIcon` component for emoji/icon display on events. App branding lives at `static/favicon.svg` (vector source); `static/icons/icon-{72…512}.png` and `apple-touch-icon.png` are rsvg-convert outputs from the SVG; `ha-addon/calendhd/{icon,logo}.png` (256×256) likewise.
 - **Toasts**: `svelte-sonner` for toast notifications
 - **UI primitives**: `bits-ui` for accessible component primitives
 - **No backwards-compat layer for the singleton user.** The old hardcoded `calendhd-home-2024` password is **gone**. The bootstrap endpoint is the only way the frontend learns credentials.
+
+i18n key-balance check (run from repo root; prints `[] []` when balanced):
+
+```bash
+python3 - <<'EOF'
+import json
+def keys(d, p=''):
+    out = set()
+    for x, v in d.items():
+        path = f'{p}.{x}' if p else x
+        out |= keys(v, path) if isinstance(v, dict) else {path}
+    return out
+e = keys(json.load(open('src/lib/i18n/locales/en.json')))
+s = keys(json.load(open('src/lib/i18n/locales/sv.json')))
+print(sorted(e - s), sorted(s - e))
+EOF
+```

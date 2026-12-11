@@ -2,6 +2,7 @@
 	import { browser } from '$app/env';
 	import { settingsStore } from '#stores';
 	import { Select, Toggle, Button } from '#components/ui/index.js';
+	import BackupSection from '#components/settings/BackupSection.svelte';
 	import { toast } from 'svelte-sonner';
 	import { _, availableLocales } from '#lib/i18n/index.js';
 	import {
@@ -356,6 +357,9 @@
 					{$_('settings.timezoneAutoDetected')}
 				</p>
 			</section>
+
+			<!-- Backup -->
+			<BackupSection />
 		</div>
 	</div>
 </div>
