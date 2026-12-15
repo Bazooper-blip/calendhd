@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.17.1
+
+- Maintenance: updated dependencies (Svelte, SvelteKit, Vite, Biome and others) and moved the build tooling to TypeScript 7. No changes to how the app looks or behaves.
+
 ## 1.17.0
 
 - New: backup & restore, under Settings → Backup. "Download backup" saves a file with everything you've set up — events, routines, categories, templates, subscribed calendars (and their reminder and pause choices) and your settings. Settings shows when this device last made a backup.
