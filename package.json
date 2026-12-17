@@ -41,7 +41,7 @@
     "svelte": "^5.60.2",
     "svelte-check": "^4.7.9",
     "tailwindcss": "^4.3.3",
-    "typescript": "7.1.1-rc",
+    "typescript": "^7.1.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"
   },
@@ -57,8 +57,7 @@
   "overrides": {
     "svelte-i18n": {
       "esbuild": "^0.28.2"
-    },
-    "typescript": "7.1.1-rc"
+    }
   },
   "engines": {
     "node": ">=22.17"
